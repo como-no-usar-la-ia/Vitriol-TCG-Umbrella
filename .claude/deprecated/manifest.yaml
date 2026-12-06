@@ -1,0 +1,295 @@
+# .claude/manifest.yaml
+# Mapa del proyecto para el workflow agencial.
+# Generado por discover-project — 2026-04-01
+
+project:
+  name: "Vitriol TCG"
+  lang: "mixed"          # Python (microservices) + Dart (Flutter) + TypeScript (SvelteKit)
+  monorepo: false         # 8 microservicios + 4 packages + 2 frontends
+
+# ─── Dónde están las cosas ───
+structure:
+  services_dir: "microservices"          # bff, catalog, ingest, library, search, ocr, vector, rules
+  shared_packages_dir: "packages"        # mtcg-common, mtcg-common-security, events, mtcg-nats-common, mtcg-common-tests
+  infra_dir: "infra"                     # Docker Compose, Alembic, Prometheus/Grafana/Loki/Tempo
+  migrations_dir: "infra/alembic"        # Alembic — única fuente de verdad para schema DB
+
+# ─── Cómo correr cosas ───
+commands:
+  test_all: "cd infra && make test"
+  test_single: "cd {service_dir} && source .venv/bin/activate && pytest tests/ -x -q"
+  lint: null
+  typecheck: "flutter analyze"           # Solo para mobile; Python sin mypy configurado
+  integration: "cd infra && make test-integration"
+  start: "cd infra && make full"
+  health_check: "curl -sf {base_url}/health"
+  health_urls:
+    - "http://localhost:8000/health"     # BFF
+    - "http://localhost:8008/health"     # Auth
+    - "http://localhost:8001/health"     # Catalog
+    - "http://localhost:8002/health"     # Library
+    - "http://localhost:8003/health"     # Ingest
+    - "http://localhost:8004/health"     # Search
+    - "http://localhost:8005/health"     # OCR
+    - "http://localhost:8006/health"     # Vector
+    - "http://localhost:8007/health"     # Rules
+    - "http://localhost:8009/health"     # Social
+
+# ─── Dependencias ───
+dependencies:
+  python:
+    manager: pip
+    venv_activation: "source .venv/bin/activate"
+    install_cmd: "pip install {package} && echo '{package}' >> requirements.txt"
+    install_dev_cmd: "pip install {package}"
+    note: "Activar venv SIEMPRE antes de instalar. Cada servicio tiene su propio .venv."
+  node:
+    manager: npm
+    install_cmd: "npm install {package}"
+    install_dev_cmd: "npm install -D {package}"
+  dart:
+    manager: flutter/pub
+    install_cmd: "flutter pub add {package}"
+    install_dev_cmd: "flutter pub add --dev {package}"
+
+# ─── Commits ───
+commits:
+  flags: "--no-gpg-sign"
+  format: "{type}: {description}"
+  types: [feat, fix, docs, refactor, test, chore]
+  max_subject_length: 72
+  companion_files: null
+  grouping_hint: "por servicio o feature (un commit por cambio lógico, nunca gigante)"
+
+# ─── Repositorios git ───
+# Cada subdirectorio tiene su propio repo git independiente.
+repos:
+  - path: "microservices/auth"
+  - path: "microservices/bff"
+  - path: "microservices/catalog"
+  - path: "microservices/ingest"
+  - path: "microservices/library"
+  - path: "microservices/search"
+  - path: "microservices/ocr"
+  - path: "microservices/vector"
+  - path: "microservices/rules"
+  - path: "microservices/social"
+  - path: "packages/mtcg-common"
+  - path: "packages/mtcg-common-security"
+  - path: "packages/events"
+  - path: "packages/mtcg-nats-common"
+  - path: "packages/mtcg-common-tests"
+  - path: "frontend"
+  - path: "mobile"
+  - path: "infra"
+
+# ─── Testing ───
+testing:
+  mock_policy: "restrict"
+  mock_allowed:
+    - "external_apis"        # Scryfall, HuggingFace, GLM API
+    - "cloud_services"       # GCP, AWS si se usan
+    - "email"                # SMTP/notificaciones
+  mock_forbidden:
+    - "database"             # Usar DB de test real (PostgreSQL)
+    - "event_bus"            # Usar NATS de test real (puerto 4223)
+    - "internal_services"    # Servicios del mismo proyecto
+    - "repositories"         # Capa de acceso a datos propia
+
+  # Test counts (actualizar al agregar tests):
+  counts:
+    auth: 127
+    bff: 1031
+    catalog: 147
+    ingest: 72
+    library: 176
+    search: 113
+    ocr: 226
+    vector: 182
+    rules: 210
+    social: 95
+    common_security: 26
+    integration: 20
+    total: 2467
+
+  # Nota: Tests de integración requieren NATS en puerto 4223 (make test-infra)
+
+# ─── Contratos inter-servicio ───
+contracts:
+  type: "event-driven"
+  schema_dir: "packages/events/src/mtcg_events"
+  streams:
+    - name: "S_CMD"   # Commands
+    - name: "S_EVT"   # Domain events
+    - name: "S_SYS"   # System events
+    - name: "S_DLQ"   # Dead letter queue
+
+  dependencies:
+    - event: "evt.ingest.accepted.v1"
+      producer: "ingest"
+      consumers: ["catalog"]
+
+    - event: "evt.catalog.resolved.v1"
+      producer: "catalog"
+      consumers: ["library", "vector"]
+
+    - event: "evt.catalog.unresolved.v1"
+      producer: "catalog"
+      consumers: ["bff"]
+
+    - event: "evt.catalog.failed.v1"
+      producer: "catalog"
+      consumers: ["bff"]
+
+    - event: "evt.library.item_added.v1"
+      producer: "library"
+      consumers: ["search"]
+
+    - event: "evt.library.item_updated.v1"
+      producer: "library"
+      consumers: ["search"]
+
+    - event: "evt.library.item_removed.v1"
+      producer: "library"
+      consumers: ["search"]
+
+    - event: "evt.vector.indexed.v1"
+      producer: "vector"
+      consumers: []  # monitoreo/observability
+
+    - event: "evt.vector.failed.v1"
+      producer: "vector"
+      consumers: []  # monitoreo/observability
+
+    - event: "evt.social.friendship_request_sent.v1"
+      producer: "social"
+      consumers: []  # notificaciones (futuro)
+
+    - event: "evt.social.friendship_accepted.v1"
+      producer: "social"
+      consumers: []  # notificaciones, feed (futuro)
+
+    - event: "evt.social.friendship_removed.v1"
+      producer: "social"
+      consumers: []  # notificaciones (futuro)
+
+    - event: "evt.social.user_blocked.v1"
+      producer: "social"
+      consumers: []  # auditoría, moderación (futuro)
+
+    - event: "evt.auth.user_updated.v1"
+      producer: "auth"
+      consumers: ["social"]  # UPSERT en social_user_profile_cache
+
+  # Clientes HTTP (BFF → downstream):
+  http_clients:
+    - from: "bff"
+      to: ["auth", "catalog", "library", "ingest", "search", "ocr", "vector", "rules", "social"]
+    - from: "library"
+      to: ["rules"]  # Validación de formato/ban list (sin fallback local)
+
+# ─── Boundaries ───
+boundaries:
+  forbidden_imports:
+    - pattern: "from (catalog|library|ingest|search|ocr|vector|rules)_service"
+      scope: "microservices"
+      reason: "Los microservicios NO se importan directamente entre sí. Solo vía HTTP clients o eventos NATS."
+
+    - pattern: "from bff_service\\.(db|nats)"
+      scope: "microservices"
+      reason: "BFF es API Gateway, no tiene capa de datos ni NATS consumers propios."
+
+  required_patterns:
+    - pattern: "class .+Consumer.*BaseConsumer"
+      context: "microservices/.*/nats/consumer\\.py"
+      reason: "Todo consumer NATS debe extender BaseConsumer de mtcg-nats-common."
+
+    - pattern: "class .+OutboxRelay.*BaseOutboxRelay"
+      context: "microservices/.*/nats/publisher\\.py"
+      reason: "Todo outbox relay debe extender BaseOutboxRelay de mtcg-nats-common."
+
+    - pattern: "class .+Settings.*BaseServiceSettings"
+      context: "microservices/.*/config\\.py"
+      reason: "Toda config de servicio debe extender BaseServiceSettings de mtcg-common."
+
+# ─── Servicios ───
+services:
+  auth:
+    port: 8008
+    dir: "microservices/auth"
+    cli: "auth-service serve | outbox-relay | backfill-user-profile-cache"
+    has_nats_consumer: false
+    has_outbox: true          # evt.auth.user_updated.v1
+    description: "Authentication — JWT, registro, login, refresh, password reset, email verification, rate limiting"
+
+  bff:
+    port: 8000
+    dir: "microservices/bff"
+    cli: "bff-service serve"
+    has_nats_consumer: false
+    has_outbox: false
+    description: "API Gateway — routing, header propagation, orquestación, proxy a downstream services"
+
+  catalog:
+    port: 8001
+    dir: "microservices/catalog"
+    cli: "catalog-service serve | consumer | outbox-relay | import-catalog | import-translations | search | dlq-consumer"
+    has_nats_consumer: true   # evt.ingest.accepted.v1
+    has_outbox: true          # evt.catalog.resolved/unresolved/failed.v1
+    description: "Card catalog — Scryfall integration, resolution, fuzzy search"
+
+  ingest:
+    port: 8003
+    dir: "microservices/ingest"
+    cli: "ingest-service serve | outbox-relay"
+    has_nats_consumer: false
+    has_outbox: true          # evt.ingest.accepted/failed.v1
+    description: "Batch ingestion — CSV/XLSX upload, command publishing"
+
+  library:
+    port: 8002
+    dir: "microservices/library"
+    cli: "library-service serve | consumer | outbox-relay"
+    has_nats_consumer: true   # evt.catalog.resolved.v1
+    has_outbox: true          # evt.library.item_added/updated/removed.v1
+    description: "User inventory — CRUD, locations, decks, deckbuilder"
+
+  search:
+    port: 8004
+    dir: "microservices/search"
+    cli: "search-service serve"
+    has_nats_consumer: false
+    has_outbox: false
+    description: "Full-text search — filters, autocomplete, translated name search"
+
+  ocr:
+    port: 8005
+    dir: "microservices/ocr"
+    cli: "ocr-service serve"
+    has_nats_consumer: false
+    has_outbox: false
+    description: "Card OCR — Tesseract + RapidOCR dual engine, multilingual"
+
+  vector:
+    port: 8006
+    dir: "microservices/vector"
+    cli: "vector-service serve | consumer | index-all | index-card | status"
+    has_nats_consumer: true   # evt.catalog.resolved.v1
+    has_outbox: false
+    description: "Semantic search — multilingual-e5-large, pgvector, 37k+ embeddings"
+
+  rules:
+    port: 8007
+    dir: "microservices/rules"
+    cli: "python -m rules_service.main serve | seed-data | sync-bans | health"
+    has_nats_consumer: false
+    has_outbox: false
+    description: "Rule engine — format rules, ban lists, Redis cache, Scryfall sync"
+
+  social:
+    port: 8009
+    dir: "microservices/social"
+    cli: "social-service serve | outbox-relay"
+    has_nats_consumer: true   # evt.auth.user_updated.v1 → UserProfileCache
+    has_outbox: true          # evt.social.friendship_request_sent/accepted/removed.v1, evt.social.user_blocked.v1
+    description: "Social — friendships, invite codes, content visibility (is_visible/is_for_sale)"

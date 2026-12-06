@@ -1,0 +1,18 @@
+# Trinquete determinista (retro-driven).
+# Cada entrada existe porque un error VERIFICADO ya ocurrió (ver skills/retro).
+# Entradas NUEVAS solo vía retro por error verificado — nunca especulativas:
+# cada check se paga en cada validación. Remover una entrada: solo con
+# confirmación del usuario (falso positivo demostrado).
+# Enforcement: pre-write.sh ( Parte 1c ) sobre el contenido escrito y
+# pre-validate (paso 6) sobre los archivos modificados.
+#
+# Formato:
+#   - pattern: '<regex grep -E sobre el contenido que se escribe>'
+#     mode: forbidden
+#     scope: '<regex sobre el path del archivo; vacío = todos>'
+#     reason: '<qué error real lo motivó>'
+#     added: YYYY-MM-DD
+# Limitación conocida: el patrón no puede contener el carácter '|' (el parser
+# es pipe-delimited). Si necesitás alternancia, usá una clase: [XZ] en vez de
+# X|Z.
+checks: []
